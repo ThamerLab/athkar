@@ -1,0 +1,206 @@
+import { useEffect, useRef, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import { BrowserRouter, Link, NavLink, Route, Routes, useMatch, useParams } from 'react-router-dom'
+import { categories, emptyCatalog, minutes, suggested, validateCatalog, type Category, type Recording } from './catalog'
+import { identity, siteOrigin } from './identity'
+import '@fontsource-variable/noto-sans-arabic'
+import './style.css'
+
+function usePreference(key: string, fallback: string) {
+  const [value, setValue] = useState(() => {
+    try { return localStorage.getItem(key) ?? fallback } catch { return fallback }
+  })
+  useEffect(() => {
+    try { localStorage.setItem(key, value) } catch { /* Storage can be disabled. */ }
+  }, [key, value])
+  return [value, setValue] as const
+}
+
+function Player({ recording }: { recording?: Recording }) {
+  const audio = useRef<HTMLAudioElement>(null)
+  const [playing, setPlaying] = useState(false)
+  const [position, setPosition] = useState(0)
+  const [error, setError] = useState(false)
+  const toggle = () => {
+    const element = audio.current
+    if (!element) return
+    if (element.paused) {
+      setError(false)
+      void element.play().catch(() => setError(true))
+    } else element.pause()
+  }
+  const seek = (time: number) => {
+    const element = audio.current
+    if (element && Number.isFinite(element.duration)) {
+      element.currentTime = Math.max(0, Math.min(time, element.duration))
+    }
+  }
+  useEffect(() => {
+    if (!recording || !('mediaSession' in navigator)) return
+    const session = navigator.mediaSession
+    session.metadata = new MediaMetadata({ title: categories[recording.category], artist: recording.reciter })
+    session.setActionHandler('play', () => { void audio.current?.play().catch(() => setError(true)) })
+    session.setActionHandler('pause', () => audio.current?.pause())
+    return () => {
+      session.metadata = null
+      session.setActionHandler('play', null)
+      session.setActionHandler('pause', null)
+    }
+  }, [recording])
+  if (!recording) return <p className="notice">سيظهر التسجيل هنا بعد اعتماده.</p>
+  return <div className="player">
+    <audio ref={audio} src={recording.url} preload="none" onPlay={() => setPlaying(true)}
+      onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)}
+      onError={() => setError(true)} onTimeUpdate={() => setPosition(audio.current?.currentTime ?? 0)} />
+    <div className="controls">
+      <button onClick={toggle} className="button primary">{playing ? 'إيقاف مؤقت' : 'تشغيل'}</button>
+      <button onClick={() => seek(position - 15)} aria-label="تأخير ١٥ ثانية">−١٥</button>
+      <button onClick={() => seek(position + 15)} aria-label="تقديم ١٥ ثانية">+١٥</button>
+    </div>
+    <input aria-label="موضع التشغيل" type="range" min="0" max={recording.duration} value={position}
+      onChange={event => seek(event.currentTarget.valueAsNumber)} />
+    {error && <p role="alert">تعذّر تشغيل الصوت. تحقق من الاتصال وحاول مرة أخرى.</p>}
+  </div>
+}
+
+function App() {
+  const [catalog, setCatalog] = useState(emptyCatalog)
+  const [start, setStart] = usePreference('morning-start', '04:00')
+  const [end, setEnd] = usePreference('morning-end', '16:00')
+  const [theme, setTheme] = usePreference('theme', 'system')
+  const [reciter, setReciter] = usePreference('reciter', '')
+  const [now, setNow] = useState(() => new Date())
+  const [selection, setSelection] = useState<Category>()
+  const [copied, setCopied] = useState(false)
+  const active = selection ?? suggested(now, start, end)
+  const playPage = useMatch('/play')
+  const [playingRecording, setPlayingRecording] = useState<Recording>()
+  const playerRecording = playPage ? undefined : playingRecording
+  const recordings = catalog.recordings.filter(item => item.category === active)
+  const recording = recordings.find(item => item.reciter === reciter) ?? recordings[0]
+  useEffect(() => {
+    if (playPage) setPlayingRecording(recording)
+  }, [playPage?.pathname, recording])
+  const nfcUrl = new URL('/n', siteOrigin).href
+  useEffect(() => {
+    const controller = new AbortController()
+    fetch('/catalog.json', { signal: controller.signal })
+      .then(response => response.ok ? response.json() : null)
+      .then(value => { if (validateCatalog(value)) setCatalog(value) })
+      .catch(() => { /* Keep the available snapshot. */ })
+    const timer = window.setInterval(() => setNow(new Date()), 1000 * 15)
+    return () => { controller.abort(); window.clearInterval(timer) }
+  }, [])
+  useEffect(() => { document.documentElement.dataset.theme = theme }, [theme])
+  useEffect(() => {
+    document.title = identity.arabic
+    for (const [name, color] of Object.entries(identity.colors)) {
+      document.documentElement.style.setProperty('--brand-' + name, color)
+    }
+  }, [])
+  const categoryLinks = <div className="category-links">{Object.entries(categories).map(([key, title]) =>
+    <Link className="button" key={key} to={'/adhkar/' + key}>{title}<span aria-hidden="true">←</span></Link>
+  )}</div>
+  const choose = (category: Category) => { setSelection(category) }
+  const texts = (category: Category) => catalog.entries[category].length ?
+    <ol className="entries">{catalog.entries[category].map(entry => <li key={entry.id}>
+      <p>{entry.text}</p><small>{entry.source} · عدد التكرار: {entry.repetitions}</small>
+    </li>)}</ol> : <p className="notice">تظهر النصوص والمراجع بعد اعتمادها.</p>
+
+  function Reading() {
+    const { category } = useParams()
+    if (!category || !Object.hasOwn(categories, category)) return <><h1>المكتبة</h1>{categoryLinks}</>
+    const key = category as Category
+    return <><h1>{categories[key]}</h1><Link className="button primary" to="/play" onClick={() => choose(key)}>افتح المشغّل</Link>{texts(key)}</>
+  }
+  return <>
+    <a className="skip" href="#content">انتقل إلى المحتوى</a>
+    <header className="site-header"><div className="shell header-inner">
+      <Link className="wordmark" to="/"><span className="mark" aria-hidden="true">✧</span><span>{identity.arabic}<small>{identity.english}</small></span></Link>
+      <nav aria-label="التنقل الرئيسي">
+        <NavLink to="/adhkar">المكتبة</NavLink><NavLink to="/make-your-own">اصنع شريحتك</NavLink>
+        <NavLink to="/shop">الكتالوج</NavLink><NavLink to="/settings">الإعدادات</NavLink>
+      </nav>
+    </div></header>
+    <main id="content" className="shell">
+      <Routes>
+        <Route path="/" element={<>
+          <section className="hero">
+            <div className="ornament" aria-hidden="true"><i /><i /><i /></div>
+            <div className="hero-copy"><p className="eyebrow">{identity.description}</p>
+              <h1>{identity.tagline}</h1>
+              <p>أذكار الصباح والمساء ودعاء السفر، للقراءة والاستماع في البيت أو قبل الانطلاق.</p>
+              <div className="actions"><Link to="/play" className="button light">افتح المشغّل <span aria-hidden="true">◀</span></Link>
+                <Link to="/make-your-own" className="button outline">اصنع شريحتك بنفسك <span aria-hidden="true">←</span></Link></div>
+            </div>
+          </section>
+          <section className="home-grid" aria-label="خيارات الاستماع والصناعة الذاتية">
+            <article className="card"><p className="eyebrow">بحسب توقيت جهازك</p><h2>{categories[active]}</h2>
+              <Link className="text-link" to="/play">الاستماع والقراءة ←</Link></article>
+            <article className="card gold-card"><p className="eyebrow">الصناعة الذاتية</p><h2>شريحتك تبدأ برابط</h2>
+              <p>اكتب الرابط على شريحة NFC عامة أو اطبع رمز QR.</p><Link className="text-link" to="/make-your-own">دليل البرمجة المجاني ←</Link></article>
+          </section>
+          <section><h2>مكتبة الأذكار</h2>{categoryLinks}</section>
+        </>} />
+        <Route path="/play" element={<section className="page">
+          <h1>{categories[active]}</h1>
+          <div className="tabs" aria-label="اختر الذكر">{Object.entries(categories).map(([key, title]) =>
+            <button key={key} aria-pressed={active === key} onClick={() => choose(key as Category)}>{title}</button>
+          )}<button aria-pressed={!selection} onClick={() => setSelection(undefined)}>تلقائي</button></div>
+          {recordings.length > 1 && <label>القارئ <select value={recording?.reciter} onChange={event => setReciter(event.target.value)}>
+            {[...new Set(recordings.map(item => item.reciter))].map(name => <option key={name}>{name}</option>)}
+          </select></label>}
+          <p className="notice">استخدم الهاتف عند التوقف وفي مكان آمن.</p>
+        </section>} />
+        <Route path="/adhkar/:category?" element={<Reading />} />
+        <Route path="/make-your-own" element={<section className="page"><h1>اصنع شريحتك بنفسك</h1>
+          <p>تحتاج شريحة NFC عامة من نوع NTAG213 أو NTAG215. استخدم شريحة مخصصة للأسطح المعدنية عند الحاجة.</p>
+          <p className="notice">هذا عنوان تطوير مؤقت. استخدمه في التجارب المحلية فقط، وتجنّب القفل الدائم والتوزيع.</p>
+          <code dir="ltr">{nfcUrl}</code>{' '}
+          <button onClick={() => { void navigator.clipboard.writeText(nfcUrl).then(() => setCopied(true)).catch(() => setCopied(false)) }}>نسخ الرابط</button>
+          <span role="status">{copied ? ' تم النسخ' : ''}</span>
+          <ol><li>افتح NFC Tools على هاتفك.</li><li>اختر Write ثم Add a record ثم URL/URI، وألصق الرابط.</li>
+            <li>اضغط Write وقرّب الشريحة. اختبر القراءة وفتح صفحة الاستماع على آيفون وأندرويد.</li></ol>
+          <p>تخزن الشريحة الرابط فقط ولا تحتاج بطارية. تستطيع فتح الرابط مباشرة ومشاركته.</p>
+        </section>} />
+        <Route path="/settings" element={<section className="page"><h1>الإعدادات</h1>
+          <div className="settings"><label>بداية اختيار الصباح <input type="time" value={start} onChange={e => { if (minutes(e.target.value) !== null && e.target.value !== end) setStart(e.target.value) }} /></label>
+          <label>بداية اختيار المساء <input type="time" value={end} onChange={e => { if (minutes(e.target.value) !== null && e.target.value !== start) setEnd(e.target.value) }} /></label>
+          <label>المظهر <select value={theme} onChange={e => setTheme(e.target.value)}><option value="system">حسب الجهاز</option><option value="light">فاتح</option><option value="dark">داكن</option></select></label></div>
+          <p>يستخدم الاختيار التلقائي توقيت جهازك. يمكنك اختيار الأذكار يدويًا من المشغّل.</p>
+        </section>} />
+        <Route path="/shop" element={<section className="page"><h1>الكتالوج</h1><div className="home-grid">
+          <Link className="card" to="/shop/hanger"><h2>تعليقة السيارة</h2><p>قريبًا</p></Link>
+          <Link className="card" to="/shop/sticker"><h2>ملصق NFC</h2><p>قريبًا</p></Link></div>
+          <Link className="button primary" to="/make-your-own">اصنع شريحتك بنفسك مجانًا</Link>
+        </section>} />
+        <Route path="/shop/:product" element={<Product />} />
+        <Route path="/reciters" element={<><h1>القراء</h1>{[...new Set(catalog.recordings.map(item => item.reciter))].map(name => <p key={name}>{name}</p>)}
+          {!catalog.recordings.length && <p>تظهر قائمة القراء بعد اعتماد التسجيلات.</p>}</>} />
+        <Route path="/about" element={<><h1>{identity.arabic}</h1><p>{identity.description}</p></>} />
+        <Route path="/guide" element={<><h1>طريقة الاستخدام</h1><p>قرّب هاتفك من الشريحة، وافتح الإشعار ثم اضغط تشغيل. عند اتصال السيارة بالبلوتوث يستخدم الهاتف مخرج الصوت الحالي.</p><Link to="/make-your-own">اصنع شريحتك بنفسك</Link></>} />
+        <Route path="/faq" element={<><h1>الأسئلة الشائعة</h1><details><summary>هل أحتاج حسابًا للاستماع؟</summary><p>الاستماع مجاني ودون تسجيل.</p></details></>} />
+        <Route path="/privacy" element={<><h1>الخصوصية</h1><p>يحفظ المتصفح تفضيلات التوقيت والمظهر والقارئ على جهازك.</p></>} />
+        <Route path="/contribute" element={<><h1>المساهمة</h1><p>تُوثّق آلية المساهمة عند إتاحة المستودع.</p></>} />
+        <Route path="*" element={<><h1>الصفحة غير موجودة</h1><Link to="/">العودة للرئيسية</Link></>} />
+      </Routes>
+      {(playPage || playerRecording) && <section className={playPage ? 'page' : 'mini'} aria-label={playPage ? 'مشغّل الصوت' : 'المشغّل المصغّر'}>
+        {!playPage && playerRecording && <Link to="/play">{categories[playerRecording.category]} ←</Link>}
+        <Player key={(playPage ? recording : playerRecording)?.id} recording={playPage ? recording : playerRecording} />
+        {playPage && texts(active)}
+      </section>}
+    </main>
+    <footer className="shell site-footer"><span>{identity.arabic} · {identity.description}</span>
+      <nav aria-label="روابط إضافية"><Link to="/guide">طريقة الاستخدام</Link><Link to="/about">عن المشروع</Link><Link to="/privacy">الخصوصية</Link></nav>
+    </footer>
+  </>
+}
+
+function Product() {
+  const { product } = useParams()
+  const title = product === 'hanger' ? 'تعليقة السيارة' : product === 'sticker' ? 'ملصق NFC' : null
+  if (!title) return <><h1>المنتج غير موجود</h1><Link to="/shop">العودة إلى الكتالوج</Link></>
+  return <section className="page"><h1>{title}</h1><p>قريبًا</p><Link className="button primary" to="/make-your-own">اصنع شريحتك بنفسك مجانًا</Link></section>
+}
+
+createRoot(document.getElementById('root')!).render(<BrowserRouter><App /></BrowserRouter>)
