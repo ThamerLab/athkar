@@ -7,9 +7,10 @@
   "scripts": {
     "test": "node --experimental-strip-types --test tests/*.test.ts",
     "dev": "vite",
-    "build": "tsc --noEmit && vite build && node scripts/build-pwa.mjs",
+    "build": "npm run typecheck && vite build && node scripts/build-pwa.mjs",
     "preview": "vite preview",
-    "test:browser": "playwright test"
+    "test:browser": "playwright test",
+    "typecheck": "tsc --noEmit"
   },
   "repository": {
     "type": "git",

@@ -1,3 +1,5 @@
+import { validIdentity, validPages, validProducts, validSchedule, type Product, type SiteIdentity, type SitePages, type SiteSchedule } from './site.ts'
+
 export const categories = {
   morning: 'أذكار الصباح',
   evening: 'أذكار المساء',
@@ -14,9 +16,10 @@ export type Recording = {
   bytes: number
   version: string
   license: string
+  rightsReference?: string
 }
 export type Entry = { id: string; text: string; source: string; repetitions: number }
-export type Catalog = { version: string; entries: Record<Category, Entry[]>; recordings: Recording[] }
+export type Catalog = { version: string; entries: Record<Category, Entry[]>; recordings: Recording[]; identity?: SiteIdentity; products?: Product[]; pages?: SitePages; schedule?: SiteSchedule }
 export const emptyCatalog: Catalog = {
   version: 'development', entries: { morning: [], evening: [], travel: [] }, recordings: [],
 }
@@ -52,8 +55,12 @@ function positive(value: unknown): value is number {
 }
 
 export function validateCatalog(value: unknown): value is Catalog {
-  if (!record(value) || !hasOnlyFields(value, ['version', 'entries', 'recordings']) ||
+  if (!record(value) || !hasOnlyFields(value, ['version', 'entries', 'recordings', 'identity', 'products', 'pages', 'schedule']) ||
       !hasText(value.version) || !record(value.entries) || !Array.isArray(value.recordings)) return false
+  if (value.identity !== undefined && !validIdentity(value.identity)) return false
+  if (value.products !== undefined && !validProducts(value.products)) return false
+  if (value.pages !== undefined && !validPages(value.pages)) return false
+  if (value.schedule !== undefined && !validSchedule(value.schedule)) return false
   if (!hasOnlyFields(value.entries, Object.keys(categories))) return false
   const entries = value.entries
   const validEntries = Object.keys(categories).every(category => {
@@ -64,11 +71,12 @@ export function validateCatalog(value: unknown): value is Catalog {
   })
   const ids = new Set<string>()
   return validEntries && value.recordings.every(item => {
-    if (!record(item) || !hasOnlyFields(item, ['id', 'category', 'reciter', 'url', 'duration', 'bytes', 'version', 'license']) ||
+    if (!record(item) || !hasOnlyFields(item, ['id', 'category', 'reciter', 'url', 'duration', 'bytes', 'version', 'license', 'rightsReference']) ||
       !hasText(item.id) || ids.has(item.id) ||
       !hasText(item.category) || !Object.hasOwn(categories, item.category) ||
       !hasText(item.reciter) || !hasText(item.url) || !hasText(item.version) ||
-      !hasText(item.license) || !positive(item.duration) || !positive(item.bytes) ||
+      !hasText(item.license) ||
+      (item.rightsReference !== undefined && (!hasText(item.rightsReference) || item.rightsReference.length > 500)) || !positive(item.duration) || !positive(item.bytes) ||
       !Number.isInteger(item.bytes)) return false
     try {
       const url = new URL(item.url)

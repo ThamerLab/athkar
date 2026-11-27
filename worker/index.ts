@@ -1,10 +1,30 @@
-import { admin, type AdminEnv } from './admin'
-import { publishedCatalog } from './publication'
-import { configuredDestination } from './link-config'
-import { entryPath, entryRedirect } from './routes'
+import { accessSession, admin, type AdminEnv } from './admin.ts'
+import { publishedCatalog } from './publication.ts'
+import { configuredDestination } from './link-config.ts'
+import { entryPath, entryRedirect } from './routes.ts'
 
 export default {
-  async fetch(request: Request, env: AdminEnv & { LINK_ORIGINS?: string }): Promise<Response> {
+  async fetch(request: Request, env: AdminEnv & { PRIVATE_PREVIEW?: string; PREVIEW_AUDIENCE?: string }): Promise<Response> {
+    if (env.PRIVATE_PREVIEW === '1') {
+      const authenticated = env.ACCESS_ISSUER && env.PREVIEW_AUDIENCE &&
+        await accessSession(request, env.ACCESS_ISSUER, env.PREVIEW_AUDIENCE)
+      if (!authenticated) return new Response('Private preview', {
+        status: 401, headers: { 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex, nofollow' },
+      })
+      if (new URL(request.url).pathname === '/sw.js') {
+        return new Response(null, { status: 404, headers: { 'Cache-Control': 'private, no-store' } })
+      }
+      const response = await handle(request, env)
+      const preview = new Response(response.body, response)
+      preview.headers.set('Cache-Control', 'private, no-store')
+      preview.headers.set('X-Robots-Tag', 'noindex, nofollow')
+      return preview
+    }
+    return handle(request, env)
+  },
+}
+
+async function handle(request: Request, env: AdminEnv) {
     const path = new URL(request.url).pathname
     if (/^\/(admin|api\/admin)(\/|$)/.test(path)) {
       try { return await admin(request, env) } catch {
@@ -27,5 +47,4 @@ export default {
       if (contents) return contents
     }
     return env.ASSETS.fetch(request)
-  },
 }

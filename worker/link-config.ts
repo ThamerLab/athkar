@@ -6,8 +6,10 @@ export async function configuredDestination(bucket: PublicationBucket, path: Ent
     try {
       const value = await (await bucket.get(key))?.json()
       if (typeof value !== 'object' || value === null || Array.isArray(value)) continue
-      const candidate = (value as Record<string, unknown>)[path]
-      if (checkedDestination(candidate, origin, approvedOrigins)) return candidate as string
+      const map = value as { routes?: Record<string, unknown>; previous?: Record<string, unknown> }
+      for (const candidate of [map.routes?.[path], map.previous?.[path], (value as Record<string, unknown>)[path]]) {
+        if (checkedDestination(candidate, origin, approvedOrigins)) return candidate as string
+      }
     } catch { /* Try the previous version, then the reserved path default. */ }
   }
 }

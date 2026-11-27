@@ -34,7 +34,7 @@ test('signed users draft, independently review, publish and restore versioned co
   })
   using db = new DatabaseSync(':memory:')
   db.exec(readFileSync(new URL('../migrations/0001_initial.sql', import.meta.url), 'utf8'))
-  db.exec("INSERT INTO roles VALUES ('editor', 'editor'), ('reviewer', 'reviewer'), ('owner', 'owner')")
+  db.exec("INSERT INTO roles VALUES ('editor', 'editor'), ('reviewer', 'reviewer'), ('owner', 'owner'), ('store', 'store_manager')")
   const prepare = (sql: string) => {
     const statement = db.prepare(sql)
     let values: string[] = []
@@ -66,7 +66,7 @@ test('signed users draft, independently review, publish and restore versioned co
   const publication = bucket()
   const env = {
     ASSETS: { async fetch() { return new Response('asset') } }, DRAFTS: bucket(), PUBLICATION: publication,
-    ACCESS_ISSUER: issuer, ACCESS_AUDIENCE: audience, ADMIN_ORIGIN: origin,
+    ACCESS_ISSUER: issuer, ACCESS_AUDIENCE: audience, ADMIN_ORIGIN: origin, DISTRIBUTION_ORIGIN: origin,
     DB: { prepare, async batch(statements: ReturnType<typeof prepare>[]) {
       db.exec('BEGIN')
       try {
@@ -75,10 +75,10 @@ test('signed users draft, independently review, publish and restore versioned co
       } catch (error) { db.exec('ROLLBACK'); throw error }
     } },
   } as unknown as AdminEnv
-  const request = async (sub: string, path = '', body?: object, requestOrigin = origin) => {
+  const request = async (sub: string, path = '', body?: object, requestOrigin = origin, resource = 'releases', recent = true) => {
     const token = await new SignJWT({}).setProtectedHeader({ alg: 'RS256', kid: 'integration-key' })
-      .setIssuer(issuer).setAudience(audience).setSubject(sub).setExpirationTime('5m').sign(privateKey)
-    return admin(new Request(origin + '/api/admin/releases' + path, {
+      .setIssuer(issuer).setAudience(audience).setSubject(sub).setIssuedAt(Math.floor(Date.now() / 1000) - (recent ? 0 : 600)).setExpirationTime('5m').sign(privateKey)
+    return admin(new Request(origin + '/api/admin/' + resource + path, {
       method: 'POST', body: body && JSON.stringify(body),
       headers: { 'Cf-Access-Jwt-Assertion': token, Origin: requestOrigin, 'X-Admin-Request': '1', 'Content-Type': 'application/json' },
     }), env)
@@ -98,4 +98,23 @@ test('signed users draft, independently review, publish and restore versioned co
   assert.equal((await request('owner', '/test-1/restore')).status, 200)
   assert.equal((await (await publishedCatalog(publication))?.json()).version, 'test-1')
   assert.equal(db.prepare("SELECT count(*) AS total FROM audit_log WHERE action = 'restored'").get()?.total, 1)
+  const firstLink = { path: '/n', destination: '/adhkar/travel' }
+  assert.equal((await request('editor', '', firstLink, origin, 'links')).status, 403)
+  assert.equal((await request('owner', '', firstLink, origin, 'links', false)).status, 428)
+  assert.equal((await request('owner', '', { ...firstLink, destination: '/admin' }, origin, 'links')).status, 400)
+  assert.equal((await request('owner', '', firstLink, origin, 'links')).status, 200)
+  assert.equal((await request('owner', '', { path: '/n', restore: true }, origin, 'links')).status, 200)
+  assert.equal(db.prepare("SELECT destination FROM link_routes WHERE path = '/n'").get()?.destination, '/play')
+  const created = await request('owner', '', { supplier: 'fixture', product: 'sticker', quantity: 5, design: 'fixture', inspection: 'fixture passed' }, origin, 'batches')
+  assert.equal(created.status, 201)
+  const { id } = await created.json()
+  assert.equal((await request('owner', '/' + id + '/lock', {}, origin, 'batches')).status, 409)
+  assert.equal((await request('owner', '/' + id + '/approve', {}, origin, 'batches')).status, 200)
+  assert.equal((await request('owner', '/' + id + '/lock', {}, origin, 'batches')).status, 200)
+  assert.equal((await request('store', '', { ...emptyCatalog, version: 'store-full' })).status, 403)
+  const productDraft = await request('store', '', {
+    base: 'test-1', products: [{ slug: 'test', name: 'test', description: 'test', specifications: '', visible: true }],
+  }, origin, 'products')
+  assert.equal(productDraft.status, 201)
+  assert.equal((await (await publishedCatalog(publication))?.json()).version, 'test-1')
 })

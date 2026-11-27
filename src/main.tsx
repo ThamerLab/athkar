@@ -3,7 +3,8 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Link, NavLink, Route, Routes, useMatch, useParams } from 'react-router-dom'
 import { categories, emptyCatalog, minutes, suggested, validateCatalog, type Category, type Recording } from './catalog'
 import { deleteDownload, download, loadDownload } from './downloads'
-import { identity, siteOrigin } from './identity'
+import { siteOrigin } from './identity'
+import { defaultSite, type Product as ProductData } from './site'
 import '@fontsource-variable/noto-sans-arabic'
 import './style.css'
 
@@ -107,14 +108,18 @@ function Player({ recording }: { recording?: Recording }) {
 
 function App() {
   const [catalog, setCatalog] = useState(emptyCatalog)
-  const [start, setStart] = usePreference('morning-start', '04:00')
-  const [end, setEnd] = usePreference('morning-end', '16:00')
+  const identity = catalog.identity ?? defaultSite.identity
+  const products = (catalog.products ?? defaultSite.products).filter(product => product.visible)
+  const [start, setStart] = usePreference('morning-start', '')
+  const [end, setEnd] = usePreference('morning-end', '')
   const [theme, setTheme] = usePreference('theme', 'system')
   const [reciter, setReciter] = usePreference('reciter', '')
   const [now, setNow] = useState(() => new Date())
   const [selection, setSelection] = useState<Category>()
   const [copied, setCopied] = useState(false)
-  const active = selection ?? suggested(now, start, end)
+  const morningStart = start || catalog.schedule?.start || '04:00'
+  const morningEnd = end || catalog.schedule?.end || '16:00'
+  const active = selection ?? suggested(now, morningStart, morningEnd)
   const playPage = useMatch('/play')
   const [playingRecording, setPlayingRecording] = useState<Recording>()
   const playerRecording = playPage ? undefined : playingRecording
@@ -123,6 +128,8 @@ function App() {
   useEffect(() => {
     if (playPage) setPlayingRecording(recording)
   }, [playPage?.pathname, recording])
+  const pageIntro = (key: keyof NonNullable<typeof catalog.pages>) => catalog.pages?.[key] &&
+    <p className="managed-copy">{catalog.pages[key]}</p>
   const nfcUrl = new URL('/n', siteOrigin).href
   const qrUrl = new URL('/q', siteOrigin).href
   const [qr, setQr] = useState('')
@@ -149,7 +156,7 @@ function App() {
     for (const [name, color] of Object.entries(identity.colors)) {
       document.documentElement.style.setProperty('--brand-' + name, color)
     }
-  }, [])
+  }, [identity])
   const categoryLinks = <div className="category-links">{Object.entries(categories).map(([key, title]) =>
     <Link className="button" key={key} to={'/adhkar/' + key}>{title}<span aria-hidden="true">←</span></Link>
   )}</div>
@@ -182,7 +189,7 @@ function App() {
             <div className="hero-copy"><p className="eyebrow">{identity.description}</p>
               <h1>{identity.tagline}</h1>
               <p>أذكار الصباح والمساء ودعاء السفر، للقراءة والاستماع في البيت أو قبل الانطلاق.</p>
-              <div className="actions"><Link to="/play" className="button light">افتح المشغّل <span aria-hidden="true">◀</span></Link>
+              <div className="actions"><Link to="/play" className="button light">افتح المشغّل <span className="play-icon" aria-hidden="true"></span></Link>
                 <Link to="/make-your-own" className="button outline">اصنع شريحتك بنفسك <span aria-hidden="true">←</span></Link></div>
             </div>
           </section>
@@ -205,7 +212,7 @@ function App() {
           <p className="notice">استخدم الهاتف عند التوقف وفي مكان آمن.</p>
         </section>} />
         <Route path="/adhkar/:category?" element={<Reading />} />
-        <Route path="/make-your-own" element={<section className="page"><h1>اصنع شريحتك بنفسك</h1>
+        <Route path="/make-your-own" element={<section className="page"><h1>اصنع شريحتك بنفسك</h1>{pageIntro('self')}
           <p>تحتاج شريحة NFC عامة من نوع NTAG213 أو NTAG215. استخدم شريحة مخصصة للأسطح المعدنية عند الحاجة.</p>
           <p className="notice">هذا عنوان تطوير مؤقت. استخدمه في التجارب المحلية فقط، وتجنّب القفل الدائم والتوزيع.</p>
           <code dir="ltr">{nfcUrl}</code>{' '}
@@ -225,21 +232,20 @@ function App() {
           <a className="text-link" href={qrUrl}>رابط QR التجريبي</a>
         </section>} />
         <Route path="/settings" element={<section className="page"><h1>الإعدادات</h1>
-          <div className="settings"><label>بداية اختيار الصباح <input type="time" value={start} onChange={e => { if (minutes(e.target.value) !== null && e.target.value !== end) setStart(e.target.value) }} /></label>
-          <label>بداية اختيار المساء <input type="time" value={end} onChange={e => { if (minutes(e.target.value) !== null && e.target.value !== start) setEnd(e.target.value) }} /></label>
+          <div className="settings"><label>بداية اختيار الصباح <input type="time" value={morningStart} onChange={e => { if (minutes(e.target.value) !== null && e.target.value !== morningEnd) setStart(e.target.value) }} /></label>
+          <label>بداية اختيار المساء <input type="time" value={morningEnd} onChange={e => { if (minutes(e.target.value) !== null && e.target.value !== morningStart) setEnd(e.target.value) }} /></label>
           <label>المظهر <select value={theme} onChange={e => setTheme(e.target.value)}><option value="system">حسب الجهاز</option><option value="light">فاتح</option><option value="dark">داكن</option></select></label></div>
           <p>يستخدم الاختيار التلقائي توقيت جهازك. يمكنك اختيار الأذكار يدويًا من المشغّل.</p>
         </section>} />
         <Route path="/shop" element={<section className="page"><h1>الكتالوج</h1><div className="home-grid">
-          <Link className="card" to="/shop/hanger"><h2>تعليقة السيارة</h2><p>قريبًا</p></Link>
-          <Link className="card" to="/shop/sticker"><h2>ملصق NFC</h2><p>قريبًا</p></Link></div>
+          {products.map(product => <Link key={product.slug} className="card" to={'/shop/' + product.slug}><h2>{product.name}</h2><p>قريبًا</p></Link>)}</div>
           <Link className="button primary" to="/make-your-own">اصنع شريحتك بنفسك مجانًا</Link>
         </section>} />
-        <Route path="/shop/:product" element={<Product />} />
+        <Route path="/shop/:product" element={<Product products={products} />} />
         <Route path="/reciters" element={<><h1>القراء</h1>{[...new Set(catalog.recordings.map(item => item.reciter))].map(name => <p key={name}>{name}</p>)}
           {!catalog.recordings.length && <p>تظهر قائمة القراء بعد اعتماد التسجيلات.</p>}</>} />
-        <Route path="/about" element={<><h1>{identity.arabic}</h1><p>{identity.description}</p></>} />
-        <Route path="/guide" element={<section className="page"><h1>طريقة الاستخدام</h1>
+        <Route path="/about" element={<><h1>{identity.arabic}</h1><p>{identity.description}</p>{pageIntro('about')}</>} />
+        <Route path="/guide" element={<section className="page"><h1>طريقة الاستخدام</h1>{pageIntro('guide')}
           <ol className="guide-steps">
             <li><strong>افتح صفحة الاستماع</strong><p>قرّب أعلى آيفون من الشريحة واضغط الإشعار. على أندرويد قد تحتاج لتفعيل NFC وتجربة الجزء الخلفي من الهاتف. يمكنك أيضًا فتح رابط مباشر أو مسح QR بالكاميرا.</p></li>
             <li><strong>اضغط تشغيل</strong><p>يمكنك تغيير الأذكار من المشغّل. عند اتصال السيارة بالبلوتوث يستخدم الهاتف مخرج الصوت الحالي. استخدم الهاتف بعد التوقف.</p></li>
@@ -247,9 +253,9 @@ function App() {
             <li><strong>أضف التطبيق إلى شاشتك الرئيسية</strong><p>في Safari افتح قائمة المشاركة ثم اختر إضافة إلى الشاشة الرئيسية. في Chrome افتح القائمة وابحث عن تثبيت التطبيق أو إضافة إلى الشاشة الرئيسية حسب جهازك.</p></li>
           </ol><Link className="button primary" to="/make-your-own">اصنع شريحتك بنفسك</Link>
         </section>} />
-        <Route path="/faq" element={<><h1>الأسئلة الشائعة</h1><details><summary>هل أحتاج حسابًا للاستماع؟</summary><p>الاستماع مجاني ودون تسجيل.</p></details></>} />
+        <Route path="/faq" element={<><h1>الأسئلة الشائعة</h1>{pageIntro('faq')}<details><summary>هل أحتاج حسابًا للاستماع؟</summary><p>الاستماع مجاني ودون تسجيل.</p></details></>} />
         <Route path="/privacy" element={<><h1>الخصوصية</h1><p>يحفظ المتصفح تفضيلات التوقيت والمظهر والقارئ على جهازك.</p></>} />
-        <Route path="/contribute" element={<><h1>المساهمة</h1><p>تُوثّق آلية المساهمة عند إتاحة المستودع.</p></>} />
+        <Route path="/contribute" element={<><h1>المساهمة</h1>{pageIntro('contribute')}<p>تُوثّق آلية المساهمة عند إتاحة المستودع.</p></>} />
         <Route path="/admin/*" element={<Suspense fallback={<p role="status">تحميل الإدارة…</p>}><Admin /></Suspense>} />
         <Route path="*" element={<><h1>الصفحة غير موجودة</h1><Link to="/">العودة للرئيسية</Link></>} />
       </Routes>
@@ -265,11 +271,14 @@ function App() {
   </>
 }
 
-function Product() {
+function Product({ products }: { products: ProductData[] }) {
   const { product } = useParams()
-  const title = product === 'hanger' ? 'تعليقة السيارة' : product === 'sticker' ? 'ملصق NFC' : null
-  if (!title) return <><h1>المنتج غير موجود</h1><Link to="/shop">العودة إلى الكتالوج</Link></>
-  return <section className="page"><h1>{title}</h1><p>قريبًا</p><Link className="button primary" to="/make-your-own">اصنع شريحتك بنفسك مجانًا</Link></section>
+  const item = products.find(candidate => candidate.slug === product)
+  if (!item) return <><h1>المنتج غير موجود</h1><Link to="/shop">العودة إلى الكتالوج</Link></>
+  return <section className="page"><h1>{item.name}</h1><p>قريبًا</p><p>{item.description}</p>
+    {item.specifications && <p>{item.specifications}</p>}
+    <Link className="button primary" to="/make-your-own">اصنع شريحتك بنفسك مجانًا</Link>
+  </section>
 }
 
 createRoot(document.getElementById('root')!).render(<BrowserRouter><App /></BrowserRouter>)
