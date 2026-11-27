@@ -3,6 +3,29 @@
   "compatibility_date": "2026-11-27",
   "assets": {
     "directory": "./dist",
-    "not_found_handling": "single-page-application"
-  }
+    "not_found_handling": "single-page-application",
+    "binding": "ASSETS",
+    "run_worker_first": [
+      "/n/c",
+      "/n/s",
+      "/n",
+      "/q/c",
+      "/q/s",
+      "/q",
+      "/nfc",
+      "/n/c/",
+      "/n/s/",
+      "/n/",
+      "/q/c/",
+      "/q/s/",
+      "/q/",
+      "/nfc/",
+      "/catalog.json",
+      "/admin",
+      "/admin/*",
+      "/api/admin",
+      "/api/admin/*"
+    ]
+  },
+  "main": "worker/index.ts"
 }

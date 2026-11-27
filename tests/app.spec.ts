@@ -6,6 +6,7 @@ test('mobile home makes self-programming visible and the catalogue stays display
   await page.getByRole('link', { name: 'اصنع شريحتك بنفسك', exact: true }).click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('اصنع شريحتك بنفسك')
   await expect(page.locator('code')).toContainText('/n')
+  await expect(page.getByRole('link', { name: 'تنزيل QR التجريبي' })).toHaveAttribute('href', /^data:image\/png/)
   await page.goto('/shop/hanger')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('تعليقة السيارة')
   await expect(page.getByText('قريبًا')).toBeVisible()
@@ -38,7 +39,7 @@ test('unavailable recording reports a playback error', async ({ page }) => {
   await expect(page.getByRole('alert')).toContainText('تعذّر تشغيل الصوت')
 })
 
-test('one gesture plays a synthetic tone and playback survives client navigation', async ({ page }) => {
+test('synthetic playback survives navigation and an explicit download plays offline', async ({ context, page }) => {
   const url = 'https://example.test/tone.wav'
   const sampleRate = 8000
   const samples = sampleRate * 12
@@ -70,4 +71,25 @@ test('one gesture plays a synthetic tone and playback survives client navigation
   await expect(page.getByRole('region', { name: 'المشغّل المصغّر' }).getByRole('button', { name: 'إيقاف مؤقت' })).toBeVisible()
   await page.getByRole('button', { name: 'إيقاف مؤقت' }).click()
   await expect(page.getByRole('button', { name: 'تشغيل', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: /تنزيل للاستماع دون اتصال/ }).click()
+  await expect(page.getByRole('button', { name: 'حذف النسخة المحلية' })).toBeVisible()
+  await expect(page.locator('audio')).toHaveAttribute('src', /^blob:/)
+  await context.setOffline(true)
+  await page.getByRole('button', { name: 'تشغيل', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'إيقاف مؤقت' })).toBeVisible()
+  await page.getByRole('button', { name: 'حذف النسخة المحلية' }).click()
+  await expect(page.getByRole('button', { name: /تنزيل للاستماع دون اتصال/ })).toBeVisible()
+})
+
+test('PWA loads the reading shell offline after installation', async ({ context, page }) => {
+  await page.goto('/')
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready
+    if (!navigator.serviceWorker.controller) {
+      await new Promise<void>(resolve => navigator.serviceWorker.addEventListener('controllerchange', () => resolve(), { once: true }))
+    }
+  })
+  await context.setOffline(true)
+  await page.goto('/adhkar/travel')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('دعاء السفر')
 })

@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Link, NavLink, Route, Routes, useMatch, useParams } from 'react-router-dom'
 import { categories, emptyCatalog, minutes, suggested, validateCatalog, type Category, type Recording } from './catalog'
+import { deleteDownload, download, loadDownload } from './downloads'
 import { identity, siteOrigin } from './identity'
 import '@fontsource-variable/noto-sans-arabic'
 import './style.css'
+
+const Admin = lazy(() => import('./Admin'))
 
 function usePreference(key: string, fallback: string) {
   const [value, setValue] = useState(() => {
@@ -21,6 +24,25 @@ function Player({ recording }: { recording?: Recording }) {
   const [playing, setPlaying] = useState(false)
   const [position, setPosition] = useState(0)
   const [error, setError] = useState(false)
+  const [saved, setSaved] = useState<Blob | null>(null)
+  const [localUrl, setLocalUrl] = useState<string>()
+  const [progress, setProgress] = useState<number>()
+  const [downloadMessage, setDownloadMessage] = useState('')
+  const downloadOperation = useRef<AbortController>(null)
+  useEffect(() => {
+    if (!recording) return
+    let active = true
+    void loadDownload(recording).then(blob => {
+      if (active && blob?.size === recording.bytes) setSaved(blob)
+    }).catch(() => {})
+    return () => { active = false; downloadOperation.current?.abort() }
+  }, [recording])
+  useEffect(() => {
+    if (!saved) { setLocalUrl(undefined); return }
+    const url = URL.createObjectURL(saved)
+    setLocalUrl(url)
+    return () => URL.revokeObjectURL(url)
+  }, [saved])
   const toggle = () => {
     const element = audio.current
     if (!element) return
@@ -49,7 +71,7 @@ function Player({ recording }: { recording?: Recording }) {
   }, [recording])
   if (!recording) return <p className="notice">سيظهر التسجيل هنا بعد اعتماده.</p>
   return <div className="player">
-    <audio ref={audio} src={recording.url} preload="none" onPlay={() => setPlaying(true)}
+    <audio ref={audio} src={localUrl ?? recording.url} preload="none" onPlay={() => setPlaying(true)}
       onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)}
       onError={() => setError(true)} onTimeUpdate={() => setPosition(audio.current?.currentTime ?? 0)} />
     <div className="controls">
@@ -59,6 +81,26 @@ function Player({ recording }: { recording?: Recording }) {
     </div>
     <input aria-label="موضع التشغيل" type="range" min="0" max={recording.duration} value={position}
       onChange={event => seek(event.currentTarget.valueAsNumber)} />
+    {'caches' in window && <div className="controls">
+      {saved ? <button onClick={() => { void deleteDownload(recording).then(() => {
+        setSaved(null); setDownloadMessage('حُذفت النسخة المحلية.')
+      }).catch(() => setDownloadMessage('تعذّر حذف النسخة المحلية.')) }}>حذف النسخة المحلية</button>
+      : progress !== undefined ? <>
+        <progress aria-label="تقدم التنزيل" max={recording.bytes} value={progress} />
+        <button onClick={() => downloadOperation.current?.abort()}>إلغاء التنزيل</button>
+      </> : <button onClick={() => {
+        setProgress(0)
+        setDownloadMessage('')
+        const controller = new AbortController()
+        downloadOperation.current = controller
+        void download(recording, controller.signal, setProgress).then(blob => {
+          setSaved(blob); setDownloadMessage('التسجيل متاح على هذا الجهاز.')
+        }).catch(() => setDownloadMessage(controller.signal.aborted
+          ? 'أُلغي التنزيل.' : 'تعذّر تنزيل التسجيل كاملًا.'))
+          .finally(() => { setProgress(undefined); downloadOperation.current = null })
+      }}>تنزيل للاستماع دون اتصال ({(recording.bytes / 1024).toFixed(0)} كيلوبايت)</button>}
+      <span role="status">{downloadMessage}</span>
+    </div>}
     {error && <p role="alert">تعذّر تشغيل الصوت. تحقق من الاتصال وحاول مرة أخرى.</p>}
   </div>
 }
@@ -82,6 +124,16 @@ function App() {
     if (playPage) setPlayingRecording(recording)
   }, [playPage?.pathname, recording])
   const nfcUrl = new URL('/n', siteOrigin).href
+  const qrUrl = new URL('/q', siteOrigin).href
+  const [qr, setQr] = useState('')
+  const selfProgramming = useMatch('/make-your-own')
+  useEffect(() => {
+    if (!selfProgramming) return
+    let current = true
+    void import('qrcode').then(({ toDataURL }) => toDataURL(qrUrl, { width: 768, margin: 4 }))
+      .then(image => { if (current) setQr(image) }).catch(() => { if (current) setQr('') })
+    return () => { current = false }
+  }, [selfProgramming?.pathname, qrUrl])
   useEffect(() => {
     const controller = new AbortController()
     fetch('/catalog.json', { signal: controller.signal })
@@ -159,9 +211,18 @@ function App() {
           <code dir="ltr">{nfcUrl}</code>{' '}
           <button onClick={() => { void navigator.clipboard.writeText(nfcUrl).then(() => setCopied(true)).catch(() => setCopied(false)) }}>نسخ الرابط</button>
           <span role="status">{copied ? ' تم النسخ' : ''}</span>
-          <ol><li>افتح NFC Tools على هاتفك.</li><li>اختر Write ثم Add a record ثم URL/URI، وألصق الرابط.</li>
-            <li>اضغط Write وقرّب الشريحة. اختبر القراءة وفتح صفحة الاستماع على آيفون وأندرويد.</li></ol>
+          <ol className="guide-steps">
+            <li><strong>اختر الشريحة</strong><p>استخدم NTAG213 أو NTAG215. للسيارة، تحقق من مواصفات الحرارة واللاصق. اختر طبقة Anti-Metal للأسطح المعدنية.</p></li>
+            <li><strong>افتح NFC Tools</strong><p>على أندرويد، فعّل NFC في الإعدادات إذا لزم. على آيفون، قرّب أعلى الهاتف من الشريحة عندما يطلب التطبيق الكتابة.</p></li>
+            <li><strong>اكتب الرابط</strong><p>اختر <bdi>Write → Add a record → URL/URI</bdi>، ألصق الرابط، ثم اضغط <bdi>Write</bdi> وقرّب الهاتف من الشريحة.</p></li>
+            <li><strong>جرّبها على الهاتفين</strong><p>افتح الإشعار أو الرابط وجرّب الوصول للمشغّل. للقفل الدائم أثر لا يمكن التراجع عنه عادةً. اترك الشريحة التجريبية قابلة للكتابة.</p></li>
+          </ol>
           <p>تخزن الشريحة الرابط فقط ولا تحتاج بطارية. تستطيع فتح الرابط مباشرة ومشاركته.</p>
+          {qr && <figure className="qr"><img src={qr} width="172" height="172" alt="رمز QR لرابط التطوير المؤقت" />
+            <figcaption>رمز تجريبي · غير مخصص للتوزيع</figcaption>
+            <a className="button" href={qr} download="development-qr.png">تنزيل QR التجريبي</a>
+          </figure>}
+          <a className="text-link" href={qrUrl}>رابط QR التجريبي</a>
         </section>} />
         <Route path="/settings" element={<section className="page"><h1>الإعدادات</h1>
           <div className="settings"><label>بداية اختيار الصباح <input type="time" value={start} onChange={e => { if (minutes(e.target.value) !== null && e.target.value !== end) setStart(e.target.value) }} /></label>
@@ -178,10 +239,18 @@ function App() {
         <Route path="/reciters" element={<><h1>القراء</h1>{[...new Set(catalog.recordings.map(item => item.reciter))].map(name => <p key={name}>{name}</p>)}
           {!catalog.recordings.length && <p>تظهر قائمة القراء بعد اعتماد التسجيلات.</p>}</>} />
         <Route path="/about" element={<><h1>{identity.arabic}</h1><p>{identity.description}</p></>} />
-        <Route path="/guide" element={<><h1>طريقة الاستخدام</h1><p>قرّب هاتفك من الشريحة، وافتح الإشعار ثم اضغط تشغيل. عند اتصال السيارة بالبلوتوث يستخدم الهاتف مخرج الصوت الحالي.</p><Link to="/make-your-own">اصنع شريحتك بنفسك</Link></>} />
+        <Route path="/guide" element={<section className="page"><h1>طريقة الاستخدام</h1>
+          <ol className="guide-steps">
+            <li><strong>افتح صفحة الاستماع</strong><p>قرّب أعلى آيفون من الشريحة واضغط الإشعار. على أندرويد قد تحتاج لتفعيل NFC وتجربة الجزء الخلفي من الهاتف. يمكنك أيضًا فتح رابط مباشر أو مسح QR بالكاميرا.</p></li>
+            <li><strong>اضغط تشغيل</strong><p>يمكنك تغيير الأذكار من المشغّل. عند اتصال السيارة بالبلوتوث يستخدم الهاتف مخرج الصوت الحالي. استخدم الهاتف بعد التوقف.</p></li>
+            <li><strong>حمّل تسجيلًا للاستخدام دون اتصال</strong><p>عند توفر التسجيل، اضغط تنزيل في المشغّل وانتظر اكتماله. يمكنك حذفه من الموضع نفسه. قد يفرغ النظام مساحة تخزين الموقع.</p></li>
+            <li><strong>أضف التطبيق إلى شاشتك الرئيسية</strong><p>في Safari افتح قائمة المشاركة ثم اختر إضافة إلى الشاشة الرئيسية. في Chrome افتح القائمة وابحث عن تثبيت التطبيق أو إضافة إلى الشاشة الرئيسية حسب جهازك.</p></li>
+          </ol><Link className="button primary" to="/make-your-own">اصنع شريحتك بنفسك</Link>
+        </section>} />
         <Route path="/faq" element={<><h1>الأسئلة الشائعة</h1><details><summary>هل أحتاج حسابًا للاستماع؟</summary><p>الاستماع مجاني ودون تسجيل.</p></details></>} />
         <Route path="/privacy" element={<><h1>الخصوصية</h1><p>يحفظ المتصفح تفضيلات التوقيت والمظهر والقارئ على جهازك.</p></>} />
         <Route path="/contribute" element={<><h1>المساهمة</h1><p>تُوثّق آلية المساهمة عند إتاحة المستودع.</p></>} />
+        <Route path="/admin/*" element={<Suspense fallback={<p role="status">تحميل الإدارة…</p>}><Admin /></Suspense>} />
         <Route path="*" element={<><h1>الصفحة غير موجودة</h1><Link to="/">العودة للرئيسية</Link></>} />
       </Routes>
       {(playPage || playerRecording) && <section className={playPage ? 'page' : 'mini'} aria-label={playPage ? 'مشغّل الصوت' : 'المشغّل المصغّر'}>
@@ -204,3 +273,9 @@ function Product() {
 }
 
 createRoot(document.getElementById('root')!).render(<BrowserRouter><App /></BrowserRouter>)
+
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  void navigator.serviceWorker.register('/sw.js').catch(() => {
+    // Online listening remains available if installation fails.
+  })
+}

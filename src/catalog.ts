@@ -39,6 +39,10 @@ function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+function hasOnlyFields(value: Record<string, unknown>, fields: readonly string[]): boolean {
+  return Object.keys(value).every(key => fields.includes(key))
+}
+
 function hasText(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0
 }
@@ -48,17 +52,20 @@ function positive(value: unknown): value is number {
 }
 
 export function validateCatalog(value: unknown): value is Catalog {
-  if (!record(value) || !hasText(value.version) || !record(value.entries) || !Array.isArray(value.recordings)) return false
+  if (!record(value) || !hasOnlyFields(value, ['version', 'entries', 'recordings']) ||
+      !hasText(value.version) || !record(value.entries) || !Array.isArray(value.recordings)) return false
+  if (!hasOnlyFields(value.entries, Object.keys(categories))) return false
   const entries = value.entries
   const validEntries = Object.keys(categories).every(category => {
     const entriesInCategory = entries[category]
     return Array.isArray(entriesInCategory) && entriesInCategory.every(item =>
-      record(item) && hasText(item.id) && hasText(item.text) && hasText(item.source) &&
+      record(item) && hasOnlyFields(item, ['id', 'text', 'source', 'repetitions']) && hasText(item.id) && hasText(item.text) && hasText(item.source) &&
       positive(item.repetitions) && Number.isInteger(item.repetitions))
   })
   const ids = new Set<string>()
   return validEntries && value.recordings.every(item => {
-    if (!record(item) || !hasText(item.id) || ids.has(item.id) ||
+    if (!record(item) || !hasOnlyFields(item, ['id', 'category', 'reciter', 'url', 'duration', 'bytes', 'version', 'license']) ||
+      !hasText(item.id) || ids.has(item.id) ||
       !hasText(item.category) || !Object.hasOwn(categories, item.category) ||
       !hasText(item.reciter) || !hasText(item.url) || !hasText(item.version) ||
       !hasText(item.license) || !positive(item.duration) || !positive(item.bytes) ||
