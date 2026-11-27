@@ -51,10 +51,6 @@ main { min-height: 57vh; padding-block: 1.5rem 3rem; }
 .hero p { max-width: 34rem; }
 .eyebrow { font-size: .9rem; font-weight: 680; margin-block-start: 0; }
 .hero .eyebrow { color: var(--brand-gold, #e8d7aa); }
-.ornament { position: absolute; z-index: -1; inset-inline-end: 9%; inset-block-start: 19%; width: 21rem; aspect-ratio: 1; opacity: .23; }
-.ornament i { position: absolute; inset: 5%; border: 1px solid #e8d7aa; border-radius: 1rem; transform: rotate(45deg); }
-.ornament i:nth-child(2) { transform: rotate(22.5deg); inset: 12%; }
-.ornament i:nth-child(3) { transform: rotate(67.5deg); inset: 12%; }
 .button { display: inline-flex; align-items: center; justify-content: space-between; gap: 1rem; font-weight: 650; text-decoration: none; }
 .button:hover, button:hover { box-shadow: inset 0 0 0 1px currentColor; }
 .primary, .tabs button[aria-pressed="true"] { background: #173d32; color: #fffaf0; border-color: #446356; }
@@ -80,7 +76,6 @@ code { overflow-wrap: anywhere; }
   .shell { width: calc(100% - 1.5rem); }
   .home-grid, .category-links { grid-template-columns: 1fr; }
   .actions { align-items: stretch; flex-direction: column; }
-  .ornament { inset-inline-end: -10rem; }
   main { padding-top: .75rem; }
 }
 .mini {
@@ -111,4 +106,57 @@ pre { overflow: auto; padding: .75rem; background: var(--surface); }
   height: 0;
   border-block: .4rem solid transparent;
   border-inline-start: .65rem solid currentColor;
+}
+
+
+.hero {
+  display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+  align-items: center; gap: clamp(1.25rem, 5vw, 4.5rem);
+  padding: clamp(1.5rem, 5vw, 4rem); border-radius: 1.1rem;
+}
+.hero h1 { font-weight: 660; font-size: clamp(2.45rem, 5.4vw, 4.9rem); margin-block-start: 0; }
+.hero p { color: #f3e9d4; }
+.hero-guide { display: inline-flex; min-height: 44px; align-items: center; gap: .65rem; text-underline-offset: .4em; }
+.hero-arch {
+  display: grid; position: relative; aspect-ratio: 4 / 5; width: min(100%, 16rem);
+  justify-self: center;
+}
+.hero-arch span {
+  grid-area: 1 / 1; align-self: end; justify-self: center;
+  border: 1px solid #d7c58d; border-radius: 50% 50% 0 0 / 42% 42% 0 0;
+  width: 100%; height: 100%; opacity: .65;
+}
+.hero-arch span:nth-child(2) { width: 77%; height: 85%; opacity: .45; }
+.hero-arch span:nth-child(3) { width: 54%; height: 70%; opacity: .36; background: #e8d7aa10; }
+.home-guide {
+  display: grid; grid-template-columns: clamp(4rem, 18vw, 9rem) minmax(0, 1fr);
+  gap: clamp(1rem, 4vw, 2.5rem); align-items: center;
+  padding-block: clamp(1.25rem, 5vw, 3rem);
+  padding-inline: clamp(.25rem, 3vw, 2rem);
+  border-bottom: 1px solid var(--border);
+}
+.home-guide h2, .home-library h2 { margin: 0; text-wrap: balance; font-weight: 680; }
+.home-guide p { margin-block: .25rem .5rem; }
+.tag-art {
+  width: 78%; aspect-ratio: 5 / 6; max-height: 9rem; justify-self: center; position: relative;
+  display: grid; place-items: center; transform: rotate(-11deg);
+  color: #173d32; border-radius: 35% 35% 20% 20%; border: 1px solid #b4a375;
+  background: #e8d7aa;
+}
+.tag-hole { position: absolute; inset-block-start: 13%; border: 1px solid currentColor; width: .38rem; aspect-ratio: 1; border-radius: 100%; }
+.tag-coil { width: 48%; aspect-ratio: 1; border: 3px double currentColor; border-radius: 28%; margin-top: 12%; }
+.home-library { padding-block-start: 1.25rem; }
+.home-library-head { display: flex; flex-wrap: wrap; gap: .4rem 2rem; justify-content: space-between; align-items: baseline; }
+.home-library .category-links { gap: 0; margin-block: .7rem 0; }
+.home-library .category-links .button { border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: transparent; }
+.listening-page h1 { border-block-end: 1px solid var(--border); padding-block-end: .5rem; }
+button, a, summary { touch-action: manipulation; }
+.hero-guide:hover, .home-library-head a:hover { text-decoration-thickness: 2px; }
+@media (max-width: 640px) {
+  .hero { grid-template-columns: minmax(0, 1fr); position: relative; }
+  .hero-copy { z-index: 1; }
+  .hero-arch { position: absolute; inset-inline-end: -.5rem; inset-block-start: .7rem; width: 32%; opacity: .22; }
+  .hero .actions { align-items: flex-start; gap: .45rem; margin-block-start: 1rem; }
+  .hero h1 { line-height: 1.22; }
+  .home-library-head a { font-size: .88rem; }
 }

@@ -185,23 +185,33 @@ function App() {
       <Routes>
         <Route path="/" element={<>
           <section className="hero">
-            <div className="ornament" aria-hidden="true"><i /><i /><i /></div>
-            <div className="hero-copy"><p className="eyebrow">{identity.description}</p>
+            <div className="hero-copy">
               <h1>{identity.tagline}</h1>
               <p>أذكار الصباح والمساء ودعاء السفر، للقراءة والاستماع في البيت أو قبل الانطلاق.</p>
-              <div className="actions"><Link to="/play" className="button light">افتح المشغّل <span className="play-icon" aria-hidden="true"></span></Link>
-                <Link to="/make-your-own" className="button outline">اصنع شريحتك بنفسك <span aria-hidden="true">←</span></Link></div>
+              <div className="actions">
+                <Link to="/play" className="button light">افتح المشغّل <span className="play-icon" aria-hidden="true" /></Link>
+                <Link to="/make-your-own" className="hero-guide">اصنع شريحتك بنفسك <span aria-hidden="true">←</span></Link>
+              </div>
+            </div>
+            <div className="hero-arch" aria-hidden="true"><span /><span /><span /></div>
+          </section>
+          <section className="home-guide" aria-labelledby="home-guide-title">
+            <div className="tag-art" aria-hidden="true"><span className="tag-hole" /><span className="tag-coil" /></div>
+            <div>
+              <h2 id="home-guide-title">شريحتك تبدأ برابط</h2>
+              <p>اكتب الرابط على شريحة NFC عامة أو اطبع رمز QR.</p>
+              <Link className="text-link" to="/make-your-own">دليل البرمجة المجاني <span aria-hidden="true">←</span></Link>
             </div>
           </section>
-          <section className="home-grid" aria-label="خيارات الاستماع والصناعة الذاتية">
-            <article className="card"><p className="eyebrow">بحسب توقيت جهازك</p><h2>{categories[active]}</h2>
-              <Link className="text-link" to="/play">الاستماع والقراءة ←</Link></article>
-            <article className="card gold-card"><p className="eyebrow">الصناعة الذاتية</p><h2>شريحتك تبدأ برابط</h2>
-              <p>اكتب الرابط على شريحة NFC عامة أو اطبع رمز QR.</p><Link className="text-link" to="/make-your-own">دليل البرمجة المجاني ←</Link></article>
+          <section className="home-library" aria-labelledby="home-library-title">
+            <div className="home-library-head">
+              <h2 id="home-library-title">مكتبة الأذكار</h2>
+              <Link to="/play">اقتراح الآن · {categories[active]}</Link>
+            </div>
+            {categoryLinks}
           </section>
-          <section><h2>مكتبة الأذكار</h2>{categoryLinks}</section>
         </>} />
-        <Route path="/play" element={<section className="page">
+        <Route path="/play" element={<section className="page listening-page">
           <h1>{categories[active]}</h1>
           <div className="tabs" aria-label="اختر الذكر">{Object.entries(categories).map(([key, title]) =>
             <button key={key} aria-pressed={active === key} onClick={() => choose(key as Category)}>{title}</button>
