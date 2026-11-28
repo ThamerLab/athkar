@@ -37,3 +37,13 @@ test('preview requires a signed token for its own audience and disables offline 
   assert.equal(asset.headers.get('X-Robots-Tag'), 'noindex, nofollow')
   assert.equal((await auth('/sw.js', 'preview-aud')).status, 404)
 })
+
+test('public mode serves pages without login and keeps unconfigured administration closed', async () => {
+  const env = { ASSETS: { async fetch() { return new Response('public page') } } }
+  assert.equal(await (await worker.fetch(new Request('https://athkar.t4mer.com/'), env)).text(), 'public page')
+  for (const path of ['/admin', '/api/admin/releases']) {
+    const result = await worker.fetch(new Request('https://athkar.t4mer.com' + path), env)
+    assert.equal(result.status, 503)
+    assert.equal(result.headers.get('Cache-Control'), 'no-store')
+  }
+})
