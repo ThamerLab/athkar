@@ -10,3 +10,18 @@
 ## إعداد الإطلاق العام
 
 من جذر المستودع، يولّد `node scripts/preview-config.mjs --public` ملف `.wrangler/public-launch.json` من معرف الحساب. يستهدف العامل `athkar-public` والنطاق المعتمد فقط. يُفتح الموقع للجميع، وتبقى الإدارة مغلقة عند غياب ربطها. أضف بيانات Access الاختيارية لربط الإدارة عند تجهيز مواردها المستقلة. افحص النطاق للتأكد من عدم استبدال خدمة قائمة، ثم افحص الحزمة باستخدام Wrangler مع `--dry-run` قبل أي رفع. الفهرس المرفق فارغ إلى حين اعتماد المحتوى.
+
+## Cloudflare Workers Builds من حساب المالك
+
+في Cloudflare، افتح **Workers & Pages → Create application → Import a repository** واختر `ThamerLab/athkar`. اربط تكامل GitHub بهذا المستودع فقط. استخدم إعدادات البناء التالية.
+
+| الإعداد | القيمة |
+|---|---|
+| اسم Worker الجديد | `athkar-public` |
+| فرع الإنتاج | `main` |
+| جذر البناء | جذر المستودع |
+| Build command | `npm run build` |
+| Deploy command | `npm run deploy:cloudflare` |
+| Build variable | `NODE_VERSION=24.22.3` |
+
+يستخدم البناء صلاحية النشر التي يديرها Cloudflare للـWorker المتصل، ولا يتطلب نقل توكن عبر Codex. ينشر الأمر الكود والأصول فقط، دون إضافة مسارات DNS أو نطاق مخصص. بعد نجاحه، افتح إعدادات هذا العامل وحده ثم **Domains & Routes → Add → Custom Domain**. تحقق أولًا من خلو `athkar.t4mer.com` من ارتباط أو سجل يخص خدمة قائمة، ثم اربط الاسم. توقف إذا طلبت اللوحة استبدال سجل قائم أو تفعيل خطة مدفوعة.
